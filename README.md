@@ -9,7 +9,8 @@
 | Capability | Status | Notes |
 |---|---|---|
 | 6-Destination Premium Desktop Studio + Command Palette (`Ctrl+K`) | **Implemented** | Home, Script Library, Workflow Studio, AI Studio, API & Browser Studio, Activity & Reports (Simple + Technical views) |
-| Standard Executable Script Library (20+ Built-in Scripts across 7 Categories) | **Implemented** | `ScriptRegistry`, `ScriptValidator`, `ScriptRunner` unified on `WorkflowEngine`; guided runner, favourites, saved configs, duplication, custom scripts |
+| Standard Executable Script Library (Zero-Config Stdlib + 25+ Built-in Activities) | **Implemented** | `website.verify_availability` (pure stdlib), Email (SMTP), Official WhatsApp Cloud API, Composite Monitors, `ScriptRegistry`/`Runner` unified on `WorkflowEngine` |
+| Communications, Connections & Persistent Scheduler | **Implemented** | SMTP email with attachments, Official WhatsApp Business Cloud API, webhooks, deduplication, rate limits, `PARTIAL_SUCCESS` failure isolation, restart-persistent schedules |
 | Capability Registry & Lazy Provider Discovery | **Implemented** | Zero eager optional imports; previewed install confirmation |
 | Native DAG Workflow Engine + Parallel Branches | **Implemented** | Topological sort, cycle & secret-leak validation, `asyncio.gather` |
 | Durable Checkpoints, Exponential Backoff Retry & Compensation | **Implemented** | Safe resume without duplicating completed non-idempotent nodes |

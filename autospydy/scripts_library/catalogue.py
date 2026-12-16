@@ -19,6 +19,7 @@ def _node(
     depends_on: list[str] | None = None,
     risk: RiskLevel = RiskLevel.LOW,
     side_effect: SideEffectType = SideEffectType.READ_ONLY,
+    continue_on_failure: bool = False,
 ) -> dict:
     return {
         "node_id": nid,
@@ -29,6 +30,7 @@ def _node(
         "depends_on": depends_on or [],
         "risk_level": risk.value,
         "side_effect": side_effect.value,
+        "continue_on_failure": continue_on_failure,
     }
 
 
@@ -42,6 +44,138 @@ def build_standard_catalogue() -> list[ScriptManifest]:
     )
 
     return [
+        # --- Zero-Config Stdlib Baseline (First-Run Ready!) ---
+        ScriptManifest(
+            script_id="website.verify_availability",
+            name="Verify Website Availability",
+            short_description="Check whether a website is reachable, verify HTTP status, and measure response timing using Python's standard library (zero setup).",
+            category=ScriptCategory.QUALITY,
+            use_case="Instant zero-configuration website availability check.",
+            difficulty="Beginner",
+            tags=["website", "availability", "health", "stdlib", "zero-config", "smoke"],
+            required_providers=["sqlite_storage"],
+            required_dependencies=[],
+            input_fields=[
+                url_field,
+                ScriptInputField(name="expected_status", label="Expected HTTP Status", field_type="integer", default=200),
+            ],
+            expected_outputs=["available", "status_code", "elapsed_ms", "final_url"],
+            required_permissions=["network:http_get"],
+            example_config={"url": "http://127.0.0.1:8765/qa-portal", "expected_status": 200},
+            sample_output={"available": True, "status_code": 200, "elapsed_ms": 12},
+            documentation="Works immediately with Python's standard library — no Playwright, no AI, and no external account required.",
+            workflow_template={"nodes": [_node("check_avail", "api", "Verify Website Availability", "stdlib.website_availability", {"url": "{{url}}", "expected_status": "{{expected_status}}"})]},
+        ),
+
+        # --- Email & WhatsApp Communication Activities ---
+        ScriptManifest(
+            script_id="email.send_report",
+            name="Send Email with Report Attachment",
+            short_description="Send a plain-text or HTML email with an attached execution report via configured SMTP connection (approval-gated).",
+            category=ScriptCategory.EMAIL,
+            use_case="Distribute execution reports to QA or engineering stakeholders.",
+            difficulty="Beginner",
+            tags=["email", "smtp", "report", "attachment", "notify"],
+            required_providers=["sqlite_storage"],
+            required_dependencies=[],
+            input_fields=[
+                ScriptInputField(name="recipient", label="Recipient Email", default="team@example.test"),
+                ScriptInputField(name="subject", label="Email Subject", default="AutoSpydy Execution Report"),
+                ScriptInputField(name="body", label="Message Body", default="Please find the latest AutoSpydy execution report attached."),
+                ScriptInputField(name="attachment", label="Attachment Path (optional)", required=False, default=""),
+            ],
+            expected_outputs=["submission_status", "delivery_status", "attachments"],
+            required_permissions=["communication:email_send", "approval:required"],
+            risk_level=RiskLevel.HIGH,
+            side_effect=SideEffectType.NON_IDEMPOTENT,
+            example_config={"recipient": "qa@example.test", "subject": "Daily Report", "body": "All checks completed."},
+            documentation="Uses your configured SMTP connection in Connections. Requires explicit human approval before sending.",
+            workflow_template={"nodes": [_node("send_email", "api", "Send Email via SMTP", "email.send", {"recipient": "{{recipient}}", "subject": "{{subject}}", "body": "{{body}}", "attachment": "{{attachment}}"}, risk=RiskLevel.HIGH, side_effect=SideEffectType.NON_IDEMPOTENT)]},
+        ),
+        ScriptManifest(
+            script_id="whatsapp.send_alert",
+            name="Send WhatsApp Alert (Official Cloud API)",
+            short_description="Send an approved template or alert message via the official WhatsApp Business Cloud API.",
+            category=ScriptCategory.WHATSAPP,
+            use_case="Instant incident or API failure alerting via official Meta WhatsApp Business API.",
+            difficulty="Intermediate",
+            tags=["whatsapp", "alert", "messaging", "notify"],
+            required_providers=["httpx_api"],
+            required_dependencies=["httpx"],
+            input_fields=[
+                ScriptInputField(name="recipient_phone", label="Recipient Phone (E.164)", default="+15551234567"),
+                ScriptInputField(name="template_name", label="Approved Template Name (optional)", required=False, default="api_health_alert"),
+                ScriptInputField(name="message_text", label="Message Text (if no template)", required=False, default="AutoSpydy alert: check completed."),
+            ],
+            expected_outputs=["submission_status", "delivery_status", "provider_message_id"],
+            required_permissions=["communication:whatsapp_send", "approval:required"],
+            risk_level=RiskLevel.HIGH,
+            side_effect=SideEffectType.NON_IDEMPOTENT,
+            example_config={"recipient_phone": "+15551234567", "template_name": "api_health_alert"},
+            documentation="Uses ONLY the official WhatsApp Business Cloud API. Requires E.164 phone number and configured Cloud API connection.",
+            workflow_template={"nodes": [_node("send_wa", "api", "Send Official WhatsApp Alert", "whatsapp.send", {"recipient_phone": "{{recipient_phone}}", "template_name": "{{template_name}}", "message_text": "{{message_text}}"}, risk=RiskLevel.HIGH, side_effect=SideEffectType.NON_IDEMPOTENT)]},
+        ),
+
+        # --- Composite End-to-End Business Activities ---
+        ScriptManifest(
+            script_id="composite.website_monitor_email",
+            name="Monitor Website & Email Report",
+            short_description="Check website availability, generate an HTML report, and email it with failure isolation (email errors never erase a passed check).",
+            category=ScriptCategory.ADVANCED,
+            use_case="End-to-end website monitoring and stakeholder reporting.",
+            difficulty="Beginner",
+            tags=["composite", "website", "monitor", "email", "report"],
+            required_providers=["sqlite_storage"],
+            required_dependencies=[],
+            input_fields=[
+                url_field,
+                ScriptInputField(name="recipient", label="Recipient Email", default="ops@example.test"),
+                ScriptInputField(name="subject", label="Report Subject", default="Website Availability Report"),
+            ],
+            expected_outputs=["check_site", "build_report", "email_report"],
+            required_permissions=["network:http_get", "communication:email_send", "approval:required"],
+            risk_level=RiskLevel.HIGH,
+            side_effect=SideEffectType.NON_IDEMPOTENT,
+            example_config={"url": "http://127.0.0.1:8765/qa-portal", "recipient": "ops@example.test"},
+            documentation="Runs availability check -> generates HTML report -> emails report. If SMTP fails, the workflow finishes as PARTIAL_SUCCESS preserving the passed website check.",
+            workflow_template={
+                "nodes": [
+                    _node("check_site", "api", "Check Website Availability", "stdlib.website_availability", {"url": "{{url}}", "expected_status": 200}),
+                    _node("build_report", "data", "Generate HTML Report", "report.generate_summary", {"title": "Website Health Report — {{url}}", "data": "{{nodes.check_site}}", "format": "html"}, depends_on=["check_site"], side_effect=SideEffectType.IDEMPOTENT),
+                    _node("email_report", "api", "Email Report Attachment", "email.send", {"recipient": "{{recipient}}", "subject": "{{subject}}", "body": "Website check completed for {{url}}.", "attachment": "{{nodes.build_report.report_path}}"}, depends_on=["build_report"], risk=RiskLevel.HIGH, side_effect=SideEffectType.NON_IDEMPOTENT, continue_on_failure=True),
+                ]
+            },
+        ),
+        ScriptManifest(
+            script_id="composite.api_smoke_whatsapp",
+            name="API Smoke Test & WhatsApp Alert",
+            short_description="Run an API smoke check, generate a summary report, and submit an official WhatsApp Cloud API notification.",
+            category=ScriptCategory.ADVANCED,
+            use_case="Automated API monitoring with instant WhatsApp alerting.",
+            difficulty="Intermediate",
+            tags=["composite", "api", "smoke", "whatsapp", "alert"],
+            required_providers=["httpx_api"],
+            required_dependencies=["httpx"],
+            input_fields=[
+                api_url_field,
+                ScriptInputField(name="recipient_phone", label="WhatsApp Recipient (E.164)", default="+15551234567"),
+                ScriptInputField(name="template_name", label="Approved Template Name", default="api_smoke_summary"),
+            ],
+            expected_outputs=["api_check", "build_report", "notify_whatsapp"],
+            required_permissions=["network:http_get", "communication:whatsapp_send", "approval:required"],
+            risk_level=RiskLevel.HIGH,
+            side_effect=SideEffectType.NON_IDEMPOTENT,
+            example_config={"url": "http://127.0.0.1:8765/api/health", "recipient_phone": "+15551234567", "template_name": "api_smoke_summary"},
+            documentation="Executes API smoke check, generates a JSON/HTML report, and submits a WhatsApp Business Cloud API notification.",
+            workflow_template={
+                "nodes": [
+                    _node("api_check", "api", "API Smoke Check", "api.request", {"method": "GET", "url": "{{url}}", "expected_status": 200}),
+                    _node("build_report", "data", "Generate API Report", "report.generate_summary", {"title": "API Smoke Report — {{url}}", "data": "{{nodes.api_check}}", "format": "html"}, depends_on=["api_check"], side_effect=SideEffectType.IDEMPOTENT),
+                    _node("notify_whatsapp", "api", "Send WhatsApp Summary", "whatsapp.send", {"recipient_phone": "{{recipient_phone}}", "template_name": "{{template_name}}", "template_params": ["{{url}}", "200 OK"]}, depends_on=["build_report"], risk=RiskLevel.HIGH, side_effect=SideEffectType.NON_IDEMPOTENT, continue_on_failure=True),
+                ]
+            },
+        ),
+
         # --- A. Browser Automation ---
         ScriptManifest(
             script_id="browser.capture_screenshot",

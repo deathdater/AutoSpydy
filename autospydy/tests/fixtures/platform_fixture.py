@@ -49,6 +49,7 @@ class PlatformFixtureServer:
         self.flaky_calls = 0
         self.created_orders: list[str] = []
         self.deleted_orders: list[str] = []
+        self.whatsapp_messages: list[dict] = []
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -108,6 +109,14 @@ class PlatformFixtureServer:
                     oid = str(data.get("order_id", f"ord-{len(fixture.created_orders) + 1}"))
                     fixture.created_orders.append(oid)
                     self._send(201, {"order_id": oid, "created": True})
+                elif path.endswith("/messages"):
+                    fixture.whatsapp_messages.append(
+                        {"auth": self.headers.get("Authorization", ""), "payload": data}
+                    )
+                    self._send(
+                        200,
+                        {"messaging_product": "whatsapp", "messages": [{"id": f"wamid.test_{len(fixture.whatsapp_messages)}"}]},
+                    )
                 elif path == "/mcp":
                     method = data.get("method", "")
                     req_id = data.get("id", 1)

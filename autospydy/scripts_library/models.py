@@ -16,6 +16,8 @@ class ScriptCategory(str, Enum):
     SCRAPING = "Web Scraping & Extraction"
     QUALITY = "Website Quality & Smoke Testing"
     DATA = "File & Data Automation"
+    EMAIL = "Email & Notifications"
+    WHATSAPP = "WhatsApp & Messaging"
     AI = "AI-Assisted Automation"
     ADVANCED = "Advanced Workflow Examples"
     CUSTOM = "Custom Scripts"

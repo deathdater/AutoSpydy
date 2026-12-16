@@ -633,6 +633,28 @@ class MainWindow:
         ttk.Button(ab, text="✓ Approve Workflow", style="Accent.TButton", command=lambda: self._decide_approval(True, "workflow")).pack(side="left", padx=4)
         ttk.Button(ab, text="✗ Reject", style="Danger.TButton", command=lambda: self._decide_approval(False, "reject")).pack(side="left", padx=4)
         nb.add(apr_tab, text="Pending Approvals")
+
+        # Tab 4: Communication History
+        comm_tab = ttk.Frame(nb, padding=10)
+        self.comm_tree = ttk.Treeview(
+            comm_tab,
+            columns=("time", "channel", "recipient", "subject", "submission", "delivery", "error"),
+            show="headings",
+            height=13,
+        )
+        for col, lbl, w in (
+            ("time", "Time", 130),
+            ("channel", "Channel", 80),
+            ("recipient", "Recipient", 150),
+            ("subject", "Subject / Template", 160),
+            ("submission", "Submission", 95),
+            ("delivery", "Delivery", 115),
+            ("error", "Error", 180),
+        ):
+            self.comm_tree.heading(col, text=lbl)
+            self.comm_tree.column(col, width=w)
+        self.comm_tree.pack(fill="both", expand=True)
+        nb.add(comm_tab, text="Communication History")
         return f
 
     def _gen_report(self, fmt: str) -> None:
@@ -662,33 +684,72 @@ class MainWindow:
         self._refresh_view("activity")
 
     # =========================================================================
-    # 7. SETTINGS & PROVIDERS (Secondary Navigation)
+    # 7. SETTINGS, PROVIDERS, CONNECTIONS & SCHEDULES (Secondary Navigation)
     # =========================================================================
     def _build_settings_providers(self) -> ttk.Frame:
         f = ttk.Frame(self.workspace)
-        ttk.Label(f, text="Settings, Providers & Dependencies", style="Title.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Label(f, text="Settings, Connections, Schedules & Providers", style="Title.TLabel").pack(anchor="w", pady=(0, 8))
 
+        nb = ttk.Notebook(f)
+        nb.pack(fill="both", expand=True)
+
+        # Tab 1: Providers & Offline Mode
+        prov_tab = ttk.Frame(nb, padding=10)
         self.offline_var = tk.BooleanVar(value=self.app.config.offline_mode)
         ttk.Checkbutton(
-            f,
+            prov_tab,
             text="Strict Offline Mode (block all external network & remote model calls)",
             variable=self.offline_var,
             command=self._apply_offline,
         ).pack(anchor="w", pady=(0, 10))
 
         self.prov_tree = ttk.Treeview(
-            f, columns=("id", "cap", "status", "available", "deps"), show="headings", height=14
+            prov_tab, columns=("id", "cap", "status", "available", "deps"), show="headings", height=13
         )
         for col, lbl, w in (("id", "Provider ID", 150), ("cap", "Capability", 115), ("status", "Health", 100), ("available", "Installed", 80), ("deps", "Install Instructions", 300)):
             self.prov_tree.heading(col, text=lbl)
             self.prov_tree.column(col, width=w)
         self.prov_tree.pack(fill="both", expand=True)
 
-        btns = ttk.Frame(f)
+        btns = ttk.Frame(prov_tab)
         btns.pack(fill="x", pady=(8, 0))
         ttk.Button(btns, text="Toggle Enable", command=self._toggle_provider).pack(side="left", padx=(0, 6))
         ttk.Button(btns, text="Preview Install Command", command=self._preview_provider_install).pack(side="left")
+        nb.add(prov_tab, text="Providers & Offline Mode")
+
+        # Tab 2: Connections (SMTP Email, Official WhatsApp Cloud API, Webhooks)
+        conn_tab = ttk.Frame(nb, padding=10)
+        self.conn_tree = ttk.Treeview(
+            conn_tab, columns=("id", "type", "name", "status", "checked"), show="headings", height=12
+        )
+        for col, lbl, w in (("id", "ID", 120), ("type", "Provider", 115), ("name", "Name", 190), ("status", "Status", 90), ("checked", "Last Health Check", 160)):
+            self.conn_tree.heading(col, text=lbl)
+            self.conn_tree.column(col, width=w)
+        self.conn_tree.pack(fill="both", expand=True)
+        cb = ttk.Frame(conn_tab)
+        cb.pack(fill="x", pady=(8, 0))
+        ttk.Button(cb, text="✓ Test Selected Connection", style="Accent.TButton", command=self._test_selected_conn).pack(side="left")
+        nb.add(conn_tab, text="Connections (Email / WhatsApp)")
+
+        # Tab 3: Schedule Manager
+        sch_tab = ttk.Frame(nb, padding=10)
+        self.sch_tree = ttk.Treeview(
+            sch_tab, columns=("name", "script", "type", "next", "last", "status"), show="headings", height=12
+        )
+        for col, lbl, w in (("name", "Schedule", 170), ("script", "Activity", 170), ("type", "Recurrence", 90), ("next", "Next Run", 145), ("last", "Last Run", 145), ("status", "Status", 95)):
+            self.sch_tree.heading(col, text=lbl)
+            self.sch_tree.column(col, width=w)
+        self.sch_tree.pack(fill="both", expand=True)
+        nb.add(sch_tab, text="Schedule Manager")
         return f
+
+    def _test_selected_conn(self) -> None:
+        sel = self.conn_tree.selection()
+        if not sel:
+            return
+        ok, msg = self.app.connections.test_connection(sel[0])
+        self._refresh_view("settings")
+        messagebox.showinfo("Connection Health Check", f"Healthy: {ok}\n{msg}")
 
     def _apply_offline(self) -> None:
         val = bool(self.offline_var.get())
@@ -764,11 +825,35 @@ class MainWindow:
                 self.apr_tree.delete(i)
             for req in self.app.approvals.list_pending():
                 self.apr_tree.insert("", "end", iid=req.approval_id, values=(req.approval_id, req.proposed_action, req.target, req.risk_level.value, req.reason))
+            for i in self.comm_tree.get_children():
+                self.comm_tree.delete(i)
+            for m in self.app.notifications.list_history(limit=50):
+                self.comm_tree.insert(
+                    "",
+                    "end",
+                    values=(
+                        str(m["created_at"])[:19],
+                        m["channel"],
+                        m["recipient"],
+                        m["subject_or_template"],
+                        m["submission_status"],
+                        m["delivery_status"],
+                        m["error_details"],
+                    ),
+                )
         elif key == "settings":
             for i in self.prov_tree.get_children():
                 self.prov_tree.delete(i)
             for p in self.app.capabilities.list_all():
                 self.prov_tree.insert("", "end", iid=p.provider_id, values=(p.provider_id, p.capability.value, p.health_status, "Yes" if p.available else "No", p.install_instructions))
+            for i in self.conn_tree.get_children():
+                self.conn_tree.delete(i)
+            for c in self.app.connections.list_all():
+                self.conn_tree.insert("", "end", iid=c.connection_id, values=(c.connection_id, c.provider_type, c.name, c.status, (c.last_health_check or "-")[:19]))
+            for i in self.sch_tree.get_children():
+                self.sch_tree.delete(i)
+            for s in self.app.scheduler.list_all():
+                self.sch_tree.insert("", "end", iid=s.schedule_id, values=(s.name, s.script_id, s.schedule_type, (s.next_run_at or "-")[:19], (s.last_run_at or "-")[:19], s.last_status))
 
     def _toggle_theme(self) -> None:
         nxt = "light" if self.theme.palette["name"] == "dark" else "dark"
