@@ -173,6 +173,49 @@ CREATE TABLE IF NOT EXISTS application_settings (
 );
 """
 
+SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS script_runs (
+    run_id TEXT PRIMARY KEY,
+    script_id TEXT NOT NULL,
+    script_version TEXT NOT NULL,
+    execution_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    inputs_json TEXT NOT NULL DEFAULT '{}',
+    output_summary TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    recommended_action TEXT NOT NULL DEFAULT '',
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_script_runs_script ON script_runs(script_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS script_favourites (
+    script_id TEXT PRIMARY KEY,
+    pinned INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS script_saved_configs (
+    id TEXT PRIMARY KEY,
+    script_id TEXT NOT NULL,
+    config_name TEXT NOT NULL,
+    inputs_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_script_configs_script ON script_saved_configs(script_id);
+
+CREATE TABLE IF NOT EXISTS custom_scripts (
+    script_id TEXT PRIMARY KEY,
+    manifest_json TEXT NOT NULL,
+    workflow_json TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
 
 class DatabaseManager:
     """Thread-safe SQLite WAL database manager with versioned migrations."""
@@ -236,6 +279,15 @@ class DatabaseManager:
                 c.execute(
                     "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
                     (1, "001_platform_schema", utc_now_iso()),
+                )
+            if 2 not in applied:
+                for stmt in SCHEMA_V2.split(";"):
+                    s = stmt.strip()
+                    if s:
+                        c.execute(s + ";")
+                c.execute(
+                    "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                    (2, "002_script_library_tables", utc_now_iso()),
                 )
 
     def get_setting(self, key: str, default: Any = None) -> Any:

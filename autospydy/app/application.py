@@ -33,7 +33,9 @@ from autospydy.orchestration import ApprovalManager, CheckpointStore, WorkflowEn
 from autospydy.persistence import DatabaseManager
 from autospydy.plugins.manager import PluginManager
 from autospydy.reporting.report_generator import ReportGenerator
+from autospydy.scripts_library import ScriptRegistry, ScriptRunner
 from autospydy.tools.builtins import register_builtin_tools
+from autospydy.tools.extended_tools import register_extended_tools
 from autospydy.tools.registry.tool_registry import ToolRegistry
 
 LOGGER = logging.getLogger("autospydy.app")
@@ -89,6 +91,13 @@ class AutoSpydyApplication:
             browser_provider=self.browser_provider,
             exports_dir=self.config.paths.exports_dir,
         )
+        register_extended_tools(
+            self.tools,
+            api_client=self.api_client,
+            browser_provider=self.browser_provider,
+            exports_dir=self.config.paths.exports_dir,
+            workspace_dir=self.config.paths.workspace_dir,
+        )
 
         # Orchestration
         self.approvals = ApprovalManager(self.db, self.journal, event_bus=self.event_bus)
@@ -105,6 +114,12 @@ class AutoSpydyApplication:
             max_parallel_nodes=int(self.config.get("max_parallel_workers", 4)),
         )
 
+        # Standard Executable Script Library (unified on WorkflowEngine)
+        self.script_registry = ScriptRegistry(self.db, self.capabilities)
+        self.script_runner = ScriptRunner(
+            self.db, self.script_registry, self.workflow_engine
+        )
+
         # Models, Agents, Frameworks & Plugins
         self.model_router = ModelRouter(self.config)
         self.model_router.register(OllamaModelProvider())
@@ -112,7 +127,12 @@ class AutoSpydyApplication:
             OpenAICompatibleProvider(credentials=self.credentials, config=self.config)
         )
         self.memory = AgentMemoryStore(self.db)
-        self.planner = NaturalLanguagePlanner(self.model_router, self.tools, self.journal)
+        self.planner = NaturalLanguagePlanner(
+            self.model_router,
+            self.tools,
+            self.journal,
+            script_registry=self.script_registry,
+        )
         self.agent_runtime = NativeAgentRuntime(
             self.planner, self.workflow_engine, self.journal
         )
