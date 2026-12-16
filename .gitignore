@@ -3,6 +3,18 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# macOS metadata & AppleDouble files
+.DS_Store
+._*
+
+# AutoSpydy runtime workspace, local databases & evidence
+workspace/
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+.credentials.json
+
 # C extensions
 *.so
 
