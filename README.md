@@ -8,7 +8,8 @@
 
 | Capability | Status | Notes |
 |---|---|---|
-| 11-Module Tkinter Desktop Studio (Dark & Light themes) | **Implemented** | `autospydy/gui/main_window.py` |
+| 6-Destination Premium Desktop Studio + Command Palette (`Ctrl+K`) | **Implemented** | Home, Script Library, Workflow Studio, AI Studio, API & Browser Studio, Activity & Reports (Simple + Technical views) |
+| Standard Executable Script Library (20+ Built-in Scripts across 7 Categories) | **Implemented** | `ScriptRegistry`, `ScriptValidator`, `ScriptRunner` unified on `WorkflowEngine`; guided runner, favourites, saved configs, duplication, custom scripts |
 | Capability Registry & Lazy Provider Discovery | **Implemented** | Zero eager optional imports; previewed install confirmation |
 | Native DAG Workflow Engine + Parallel Branches | **Implemented** | Topological sort, cycle & secret-leak validation, `asyncio.gather` |
 | Durable Checkpoints, Exponential Backoff Retry & Compensation | **Implemented** | Safe resume without duplicating completed non-idempotent nodes |
