@@ -300,7 +300,13 @@ class WorkflowEngine:
                         completed_set.add(node.node_id)
                         executed_this_run.append(node)
                     else:
-                        if not node.continue_on_failure:
+                        if node.continue_on_failure:
+                            # Mark as completed for downstream scheduling while recording failure
+                            completed_set.add(node.node_id)
+                            node_results[node.node_id] = {"status": "FAILED", "error": err}
+                            if not final_error:
+                                final_error = f"Optional/notification node '{node.node_id}' failed: {err}"
+                        else:
                             failed_node = (node, err)
 
                 # Persist durable checkpoint after every wave
@@ -354,6 +360,12 @@ class WorkflowEngine:
             final_error = str(exc)
         finally:
             self._cancel_flags.pop(exec_id, None)
+
+        # If workflow finished without fatal halt, check for non-fatal failed nodes -> PARTIAL_SUCCESS
+        if final_status == WorkflowStatus.COMPLETED and any(
+            st == NodeStatus.FAILED for st in node_statuses.values()
+        ):
+            final_status = WorkflowStatus.PARTIAL_SUCCESS
 
         dur_ms = int((time.monotonic() - t0) * 1000)
         self._upsert_execution_row(

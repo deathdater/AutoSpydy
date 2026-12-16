@@ -33,11 +33,32 @@ class NaturalLanguagePlanner:
         model_router: ModelRouter,
         tool_registry: ToolRegistry,
         journal: EventJournal,
+        script_registry: Any | None = None,
     ) -> None:
         self.model_router = model_router
         self.tool_registry = tool_registry
         self.journal = journal
+        self.script_registry = script_registry
         self.validator = WorkflowValidator()
+
+    def discover_matching_scripts(self, objective: str) -> list[Any]:
+        """Search Standard Script Library for ready scripts relevant to the objective."""
+        if self.script_registry is None:
+            return []
+        lower = objective.lower()
+        scored: list[tuple[int, Any]] = []
+        for script in self.script_registry.list_all():
+            score = 0
+            for tag in script.tags:
+                if tag.lower() in lower:
+                    score += 2
+            for word in script.name.lower().split():
+                if len(word) > 3 and word in lower:
+                    score += 1
+            if score > 0:
+                scored.append((score, script))
+        scored.sort(key=lambda pair: -pair[0])
+        return [s for _, s in scored[:5]]
 
     async def plan(
         self,
@@ -47,9 +68,43 @@ class NaturalLanguagePlanner:
         preferred_provider_id: str | None = None,
         execution_id: str | None = None,
     ) -> tuple[WorkflowDefinition, ValidationReport]:
-        """Generate and validate a structured WorkflowDefinition from natural language."""
+        """Generate and validate a structured WorkflowDefinition from natural language.
+
+        Discovers and reuses matching Standard Scripts from ScriptRegistry before
+        falling back to custom generated workflow nodes.
+        """
         exec_id = execution_id or new_id("pln")
         visible_tools = self.tool_registry.list_tools(profile=profile, only_enabled=True)
+        available_ids = {t.tool_id for t in visible_tools}
+        matched_scripts = self.discover_matching_scripts(objective)
+
+        # If a website-health or specific standard script directly satisfies the objective, reuse it!
+        lower = objective.lower()
+        if (
+            self.script_registry is not None
+            and matched_scripts
+            and ("healthy" in lower or "health" in lower or "broken link" in lower or "screenshot" in lower)
+            and not ("failed" in lower and "api" in lower)
+        ):
+            best = matched_scripts[0]
+            import re
+
+            url_match = re.search(r"https?://[^\s\"']+", objective)
+            inputs = {"url": url_match.group(0).rstrip(".,)")} if url_match else {}
+            wf = self.script_registry.to_workflow_definition(
+                best.script_id, inputs=inputs, project_id=project_id
+            )
+            wf.description = f"Reused standard script '{best.script_id}' for objective: {objective}"
+            report = self.validator.validate(wf, available_tool_ids=available_ids)
+            self.journal.append(
+                execution_id=exec_id,
+                workflow_id=wf.workflow_id,
+                event_type="plan_generated",
+                provider="script_library_match",
+                output_summary=f"Reused standard script '{best.script_id}' (valid={report.valid})",
+            )
+            return wf, report
+
         tool_summary = [
             {"tool_id": t.tool_id, "description": t.description, "risk": t.risk_level.value}
             for t in visible_tools
@@ -58,7 +113,11 @@ class NaturalLanguagePlanner:
         self.journal.append(
             execution_id=exec_id,
             event_type="task_received",
-            input_metadata={"objective": objective, "visible_tools": [t.tool_id for t in visible_tools]},
+            input_metadata={
+                "objective": objective,
+                "visible_tools": [t.tool_id for t in visible_tools],
+                "matched_scripts": [s.script_id for s in matched_scripts],
+            },
         )
 
         provider = self.model_router.get_provider("planning", preferred_id=preferred_provider_id)

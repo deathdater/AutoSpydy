@@ -21,6 +21,10 @@ from autospydy.core.security import (
     RedactingLogFilter,
 )
 from autospydy.integrations.api.client import HttpxApiClient
+from autospydy.integrations.communications.service import (
+    ConnectionManager,
+    NotificationService,
+)
 from autospydy.integrations.mcp.client import McpClient
 from autospydy.integrations.openapi.catalog import OpenApiCatalog
 from autospydy.models.providers.providers import (
@@ -30,10 +34,14 @@ from autospydy.models.providers.providers import (
 )
 from autospydy.observability import EventJournal
 from autospydy.orchestration import ApprovalManager, CheckpointStore, WorkflowEngine
+from autospydy.orchestration.scheduler.scheduler import PersistentScheduler
 from autospydy.persistence import DatabaseManager
 from autospydy.plugins.manager import PluginManager
 from autospydy.reporting.report_generator import ReportGenerator
+from autospydy.scripts_library import ScriptRegistry, ScriptRunner
 from autospydy.tools.builtins import register_builtin_tools
+from autospydy.tools.comm_and_stdlib_tools import register_comm_and_stdlib_tools
+from autospydy.tools.extended_tools import register_extended_tools
 from autospydy.tools.registry.tool_registry import ToolRegistry
 
 LOGGER = logging.getLogger("autospydy.app")
@@ -82,12 +90,35 @@ class AutoSpydyApplication:
         self.browser_provider = PlaywrightBrowserProvider(
             screenshots_dir=self.config.paths.screenshots_dir
         )
+        # Connections, Communications & Persistent Scheduler
+        self.connections = ConnectionManager(self.db, self.credentials)
+        self.notifications = NotificationService(
+            db=self.db,
+            connections=self.connections,
+            credentials=self.credentials,
+            journal=self.journal,
+            workspace_dir=self.config.paths.workspace_dir,
+        )
+        self.scheduler = PersistentScheduler(self.db)
+
         self.tools = ToolRegistry(self.permissions, journal=self.journal)
         register_builtin_tools(
             self.tools,
             api_client=self.api_client,
             browser_provider=self.browser_provider,
             exports_dir=self.config.paths.exports_dir,
+        )
+        register_extended_tools(
+            self.tools,
+            api_client=self.api_client,
+            browser_provider=self.browser_provider,
+            exports_dir=self.config.paths.exports_dir,
+            workspace_dir=self.config.paths.workspace_dir,
+        )
+        register_comm_and_stdlib_tools(
+            self.tools,
+            notifications=self.notifications,
+            reports_dir=self.config.paths.reports_dir,
         )
 
         # Orchestration
@@ -105,6 +136,12 @@ class AutoSpydyApplication:
             max_parallel_nodes=int(self.config.get("max_parallel_workers", 4)),
         )
 
+        # Standard Executable Script Library (unified on WorkflowEngine)
+        self.script_registry = ScriptRegistry(self.db, self.capabilities)
+        self.script_runner = ScriptRunner(
+            self.db, self.script_registry, self.workflow_engine
+        )
+
         # Models, Agents, Frameworks & Plugins
         self.model_router = ModelRouter(self.config)
         self.model_router.register(OllamaModelProvider())
@@ -112,7 +149,12 @@ class AutoSpydyApplication:
             OpenAICompatibleProvider(credentials=self.credentials, config=self.config)
         )
         self.memory = AgentMemoryStore(self.db)
-        self.planner = NaturalLanguagePlanner(self.model_router, self.tools, self.journal)
+        self.planner = NaturalLanguagePlanner(
+            self.model_router,
+            self.tools,
+            self.journal,
+            script_registry=self.script_registry,
+        )
         self.agent_runtime = NativeAgentRuntime(
             self.planner, self.workflow_engine, self.journal
         )

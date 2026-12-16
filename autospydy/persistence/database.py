@@ -173,6 +173,100 @@ CREATE TABLE IF NOT EXISTS application_settings (
 );
 """
 
+SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS script_runs (
+    run_id TEXT PRIMARY KEY,
+    script_id TEXT NOT NULL,
+    script_version TEXT NOT NULL,
+    execution_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    inputs_json TEXT NOT NULL DEFAULT '{}',
+    output_summary TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    recommended_action TEXT NOT NULL DEFAULT '',
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_script_runs_script ON script_runs(script_id, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS script_favourites (
+    script_id TEXT PRIMARY KEY,
+    pinned INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS script_saved_configs (
+    id TEXT PRIMARY KEY,
+    script_id TEXT NOT NULL,
+    config_name TEXT NOT NULL,
+    inputs_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_script_configs_script ON script_saved_configs(script_id);
+
+CREATE TABLE IF NOT EXISTS custom_scripts (
+    script_id TEXT PRIMARY KEY,
+    manifest_json TEXT NOT NULL,
+    workflow_json TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
+SCHEMA_V3 = """
+CREATE TABLE IF NOT EXISTS connections (
+    connection_id TEXT PRIMARY KEY,
+    provider_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    credential_ref TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'untested',
+    last_health_check TEXT,
+    last_used_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS communication_history (
+    id TEXT PRIMARY KEY,
+    execution_id TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    subject_or_template TEXT NOT NULL DEFAULT '',
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    submission_status TEXT NOT NULL,
+    delivery_status TEXT NOT NULL DEFAULT 'unknown',
+    provider_message_id TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    error_details TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_comms_exec ON communication_history(execution_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comms_idem ON communication_history(idempotency_key);
+
+CREATE TABLE IF NOT EXISTS schedules (
+    schedule_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    script_id TEXT NOT NULL,
+    inputs_json TEXT NOT NULL DEFAULT '{}',
+    schedule_type TEXT NOT NULL,
+    interval_seconds INTEGER NOT NULL DEFAULT 0,
+    run_at TEXT NOT NULL DEFAULT '',
+    catch_up_policy TEXT NOT NULL DEFAULT 'skip_missed',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_run_at TEXT,
+    last_run_at TEXT,
+    last_status TEXT NOT NULL DEFAULT 'never_run',
+    missed_runs INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
 
 class DatabaseManager:
     """Thread-safe SQLite WAL database manager with versioned migrations."""
@@ -236,6 +330,24 @@ class DatabaseManager:
                 c.execute(
                     "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
                     (1, "001_platform_schema", utc_now_iso()),
+                )
+            if 2 not in applied:
+                for stmt in SCHEMA_V2.split(";"):
+                    s = stmt.strip()
+                    if s:
+                        c.execute(s + ";")
+                c.execute(
+                    "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                    (2, "002_script_library_tables", utc_now_iso()),
+                )
+            if 3 not in applied:
+                for stmt in SCHEMA_V3.split(";"):
+                    s = stmt.strip()
+                    if s:
+                        c.execute(s + ";")
+                c.execute(
+                    "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                    (3, "003_connections_comms_schedules", utc_now_iso()),
                 )
 
     def get_setting(self, key: str, default: Any = None) -> Any:
